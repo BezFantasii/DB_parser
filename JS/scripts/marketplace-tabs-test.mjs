@@ -26,7 +26,7 @@ const network = await fixtureNetwork((req, res) => {
 });
 let context;
 try {
-  const launched = await launch(profile, { args: network.args });
+  const launched = await launch(profile, { args: network.args, headless: false });
   context = launched.context;
   const page = await context.newPage();
   await page.goto('https://www.wildberries.ru/catalog/0/search.aspx?search=Sony');
@@ -59,6 +59,10 @@ try {
   assert.equal(await popup.locator('.offer').count(), 0);
   assert.equal(page.url(), 'https://www.wildberries.ru/catalog/0/search.aspx?search=Sony');
   assert.ok(requests.every((host) => !host.includes('127.0.0.1') && !host.includes('localhost')));
+  await popup.close();
+  await page.close();
+  await context.close();
+  context = (await launch(profile + '-reverse', { args: network.args, headless: false })).context;
   const ozon = await context.newPage();
   await ozon.goto('https://www.ozon.ru/search/?text=Sony');
   const ozonWidget = ozon.locator('#marketplace-comparison-widget');
@@ -69,10 +73,33 @@ try {
   console.log(
     'PASS: widget and popup reveal only selected shop, preserve selection on updates, show no-access errors, and expose no backend settings',
   );
+} catch (error) {
+  for (const p of context?.pages() || [])
+    console.log(
+      'DEBUG',
+      p.url(),
+      await p
+        .evaluate(() => ({
+          body: document.body?.innerText.slice(0, 250),
+          widget: document
+            .querySelector('#marketplace-comparison-widget')
+            ?.shadowRoot?.textContent.slice(-700),
+        }))
+        .catch(String),
+    );
+  console.log('FAILED', String(error));
+  throw error;
 } finally {
   await context?.close();
   await network.close();
   if (path.dirname(profile) !== root || !path.basename(profile).startsWith('.test-profile-tabs-'))
     throw new Error('Unsafe profile');
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  const reverseProfile = profile + '-reverse';
+  if (
+    path.dirname(reverseProfile) !== root ||
+    !path.basename(reverseProfile).startsWith('.test-profile-tabs-')
+  )
+    throw new Error('Unsafe reverse profile');
+  await rm(reverseProfile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

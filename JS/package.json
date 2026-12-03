@@ -1,6 +1,6 @@
 {
   "name": "marketplace-parser-extension",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -18,7 +18,8 @@
     "test:client": "npm run build && node scripts/client-test.mjs",
     "start": "npm run build && node scripts/launch.mjs",
     "check:live": "npm run build && node scripts/live-check.mjs",
-    "test:tabs": "npm run build && node scripts/marketplace-tabs-test.mjs"
+    "test:tabs": "npm run build && node scripts/marketplace-tabs-test.mjs",
+    "check:tabs:live": "npm run build && node scripts/direct-tabs-live.mjs --chrome"
   },
   "dependencies": {
     "@sqlite.org/sqlite-wasm": "3.54.1-build1"

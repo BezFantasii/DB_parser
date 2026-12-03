@@ -53,7 +53,7 @@ export function renderComparison(
         'p',
         job.mode === 'backend'
           ? job.phase || 'Отправляем поиск на backend…'
-          : `Ищем на ${siteName(job.target)}… Получаем данные в фоне. Адреса вкладок не меняются.`,
+          : `Ищем на ${siteName(job.target)}… Загружаем обычную страницу в служебной вкладке и читаем карточки.`,
         'status',
       ),
     );
@@ -138,6 +138,7 @@ export function renderComparisons(
     button.onclick = () => {
       selection!.selected = job.target;
       renderComparisons(container, jobs, enabled, retry);
+      if (job.status === 'error') retry(job.target);
     };
     tabs.append(button);
   }
