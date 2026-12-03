@@ -57,7 +57,7 @@ export function renderComparison(
       ),
     );
   else if (job.status === 'error')
-    container.append(node('p', job.error || 'Не удалось получить выдачу.', 'status error'));
+    container.append(node('p', `Нет доступа к ${siteName(job.target)}.`, 'status error'));
   else {
     container.append(
       node(
@@ -104,20 +104,43 @@ export function renderComparison(
   );
 }
 
-/** Each marketplace keeps its own progress, offers, error and retry action. */
+const selections = new WeakMap<HTMLElement, { query: string; selected?: Comparison['target'] }>();
+/** Marketplace buttons reveal exactly one result without combining offers. */
 export function renderComparisons(
   container: HTMLElement,
   jobs: Comparison[],
   enabled: boolean,
   retry: (site: Comparison['target']) => void,
 ) {
-  if (!enabled || jobs.length < 2) {
+  if (!enabled || !jobs.length) {
     renderComparison(container, jobs[0] || null, enabled, () => {
       if (jobs[0]) retry(jobs[0].target);
     });
     return;
   }
-  container.replaceChildren(node('p', jobs[0].query, 'query'));
+  const key = `${jobs[0].source}:${jobs[0].query}`;
+  let selection = selections.get(container);
+  if (!selection || selection.query !== key) {
+    selection = { query: key };
+    selections.set(container, selection);
+  }
+  if (!jobs.some((job) => job.target === selection.selected)) selection.selected = undefined;
+  container.replaceChildren();
+  const tabs = node('div', '', 'marketplace-tabs');
+  tabs.setAttribute('role', 'tablist');
+  tabs.setAttribute('aria-label', 'Площадка для просмотра');
+  for (const job of jobs) {
+    const button = node('button', siteName(job.target));
+    button.type = 'button';
+    button.setAttribute('role', 'tab');
+    button.setAttribute('aria-selected', String(selection.selected === job.target));
+    button.onclick = () => {
+      selection!.selected = job.target;
+      renderComparisons(container, jobs, enabled, retry);
+    };
+    tabs.append(button);
+  }
+  container.append(tabs, node('p', jobs[0].query, 'query'));
   container.append(
     node(
       'p',
@@ -131,10 +154,16 @@ export function renderComparisons(
     ),
   );
   for (const job of jobs) {
+    if (selection.selected !== job.target) continue;
     const section = node('section', '', 'marketplace-results');
     section.dataset.marketplace = job.target;
+    section.setAttribute('role', 'tabpanel');
     section.setAttribute('aria-label', siteName(job.target));
     renderComparison(section, job, enabled, () => retry(job.target), false);
     container.append(section);
   }
+  if (!selection.selected)
+    container.append(
+      node('p', 'Нажмите кнопку площадки сверху, чтобы показать её товары.', 'status'),
+    );
 }

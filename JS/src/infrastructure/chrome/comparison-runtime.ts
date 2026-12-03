@@ -1,7 +1,7 @@
 import { ComparisonController } from '../../application/comparison-controller.ts';
 import { MARKETPLACES, sitePatterns, type TargetPreference } from '../../domain/marketplaces.ts';
 import type { SourceSettings } from '../../domain/settings.ts';
-import { backendOrigin, backendRequest, searchBackend } from '../backend/backend-search.ts';
+import { defaultSourceSettings } from '../../domain/settings.ts';
 import { searchHTTP } from '../browser/browser-search.ts';
 import { ChromeComparisonRepository } from './comparison-repository.ts';
 import { collectBrowserDiagnostics } from './browser-diagnostics.ts';
@@ -26,10 +26,7 @@ async function refreshPages() {
 
 const controller = new ComparisonController({
   repository: new ChromeComparisonRepository(),
-  search: (job, settings, signal, progress) =>
-    settings.mode === 'backend'
-      ? searchBackend(job, settings, signal, progress)
-      : searchHTTP(job, signal),
+  search: (job, _settings, signal) => searchHTTP(job, signal),
   notify: async (job, jobs) => {
     await chrome.tabs
       .sendMessage(job.originTab, { target: 'comparison-view', job, jobs })
@@ -70,7 +67,6 @@ async function handle(message: any, sender: chrome.runtime.MessageSender) {
       return collectBrowserDiagnostics(controller, Number(message.tabId));
     case 'browser.reconnect': {
       const state = await controller.state(Number(message.tabId));
-      if (state.backend.mode !== 'browser') throw new Error('Сначала сохраните режим «В браузере»');
       const restored = await restoreOpenPages();
       await controller.configure(state.backend, state.targetPreference);
       if (restored.unavailable)
@@ -86,32 +82,11 @@ async function handle(message: any, sender: chrome.runtime.MessageSender) {
     case 'enable':
       return controller.setEnabled(message.enabled === true);
     case 'configure': {
-      if (
-        !['browser', 'backend'].includes(message.config?.mode) ||
-        typeof message.config?.token !== 'string' ||
-        message.config.token.length > 1000
-      )
-        throw new Error('Неверные настройки');
-      const settings: SourceSettings = {
-        ...message.config,
-        url: backendOrigin(message.config.url),
-      };
-      if (
-        settings.mode === 'backend' &&
-        !(await chrome.permissions.contains({ origins: [settings.url + '/*'] }))
-      )
-        throw new Error('Нет разрешения на доступ к backend');
       const previous = await controller.state(Number(message.tabId));
       const target = message.targetPreference ?? previous.targetPreference;
       if (![...MARKETPLACES, 'auto', 'all'].includes(target))
         throw new Error('Неизвестная целевая площадка');
-      if (target === 'yandex' && settings.mode === 'backend')
-        throw new Error('Яндекс Маркет доступен в режиме «В браузере»');
-      return controller.configure(settings, target as TargetPreference);
-    }
-    case 'backend.health': {
-      const state = await controller.state(Number(message.tabId));
-      return backendRequest(state.backend, '/health/ready', AbortSignal.timeout(10000));
+      return controller.configure({ ...defaultSourceSettings }, target as TargetPreference);
     }
     default:
       throw new Error('Неизвестная команда');

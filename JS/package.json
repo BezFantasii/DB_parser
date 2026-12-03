@@ -17,7 +17,8 @@
     "test:browser": "npm run build && node scripts/browser-test.mjs",
     "test:client": "npm run build && node scripts/client-test.mjs",
     "start": "npm run build && node scripts/launch.mjs",
-    "check:live": "npm run build && node scripts/live-check.mjs"
+    "check:live": "npm run build && node scripts/live-check.mjs",
+    "test:tabs": "npm run build && node scripts/marketplace-tabs-test.mjs"
   },
   "dependencies": {
     "@sqlite.org/sqlite-wasm": "3.54.1-build1"

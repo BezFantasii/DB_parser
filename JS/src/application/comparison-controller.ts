@@ -25,10 +25,7 @@ export class ComparisonController {
     this.ports = ports;
     this.queue = ports.repository.load().then((snapshot) => {
       this.jobs = Object.fromEntries(Object.values(snapshot.jobs).map((job) => [job.id, job]));
-      this.preferences = snapshot.preferences;
-      for (const job of Object.values(this.jobs)) {
-        if (job.status === 'loading' && job.mode === 'backend') this.run(job);
-      }
+      this.preferences = { ...snapshot.preferences, source: { ...defaultSourceSettings } };
     });
   }
 
@@ -135,7 +132,7 @@ export class ComparisonController {
     return this.serial(async () => {
       for (const job of Object.values(this.jobs)) await this.stop(job);
       this.jobs = {};
-      this.preferences = { ...this.preferences, source: { ...source }, target };
+      this.preferences = { ...this.preferences, source: { ...defaultSourceSettings }, target };
       await this.save();
       await this.ports.repository.savePreferences(this.preferences);
       await this.ports.refreshPages();

@@ -4,12 +4,6 @@
   <header><span class="dot"></span><strong>Сравнить цены</strong><label title="Автоматический поиск на второй площадке"><input id="enabled" type="checkbox" aria-label="Автопоиск"><span>Авто</span></label></header>
   <details id="settings"><summary>Источник данных</summary>
     <label class="setting">Сравнивать с<select id="target-marketplace"><option value="all">Две другие площадки одновременно</option><option value="auto">Одна автоматически (Ozon ↔ WB)</option><option value="ozon">Ozon</option><option value="wb">Wildberries</option><option value="yandex">Яндекс Маркет</option></select></label>
-    <label class="setting">Получать товары<select id="mode"><option value="browser">В браузере</option><option value="backend">Через backend</option></select></label>
-    <div id="backend-fields" hidden>
-      <label class="setting">Адрес API<input id="backend-url" type="url" placeholder="http://127.0.0.1:8000"></label>
-      <label class="setting">API token<input id="backend-token" type="password" autocomplete="off" placeholder="Локальный token по умолчанию"></label>
-      <button id="backend-check" type="button">Проверить сервер</button>
-    </div>
     <button id="settings-save" type="button">Сохранить</button><button id="browser-reconnect" type="button">Восстановить автопоиск</button><p id="settings-status" role="status"></p>
   </details>
   <main id="results" class="body"><p>Загрузка…</p></main>

@@ -15,7 +15,8 @@ export class ChromeComparisonRepository implements ComparisonRepository {
         'comparisonMultiTargetVersion',
       ]),
     ]);
-    const source = (local.comparisonBackend || { ...defaultSourceSettings }) as SourceSettings;
+    const source = { ...defaultSourceSettings };
+    await chrome.storage.local.remove('comparisonBackend');
     // Enable the new default once for existing browser installations as well.
     const migrated = source.mode !== 'backend' && local.comparisonMultiTargetVersion !== 1;
     const target = migrated ? 'all' : local.comparisonTarget;
@@ -24,7 +25,7 @@ export class ChromeComparisonRepository implements ComparisonRepository {
     return {
       jobs: Object.fromEntries(
         Object.entries((session.comparisons || {}) as Record<string, Comparison>).filter(
-          ([, job]) => job.mode === 'backend' || session.comparisonBuildId === BUILD_ID,
+          ([, job]) => job.mode !== 'backend' && session.comparisonBuildId === BUILD_ID,
         ),
       ),
       preferences: {
@@ -45,7 +46,7 @@ export class ChromeComparisonRepository implements ComparisonRepository {
   async savePreferences(preferences: Preferences) {
     await chrome.storage.local.set({
       comparisonEnabled: preferences.enabled,
-      comparisonBackend: preferences.source,
+
       comparisonTarget: preferences.target,
       comparisonMultiTargetVersion: 1,
     });
