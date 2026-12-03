@@ -1,4 +1,11 @@
 # Browser sessions and disposable automation profiles.
+node_modules/
+dist/
+*.tsbuildinfo
+*.log
+.env
+.env.*
+!.env.example
 /.browser-profile/
 /.live-profile/
 /.test-profile-*/

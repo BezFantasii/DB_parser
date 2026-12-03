@@ -2,7 +2,7 @@ import { ComparisonController } from '../../application/comparison-controller.ts
 import { MARKETPLACES, sitePatterns, type TargetPreference } from '../../domain/marketplaces.ts';
 import type { SourceSettings } from '../../domain/settings.ts';
 import { defaultSourceSettings } from '../../domain/settings.ts';
-import { searchHTTP } from '../browser/browser-search.ts';
+import { DirectTabSearch } from './direct-tab-search.ts';
 import { ChromeComparisonRepository } from './comparison-repository.ts';
 import { collectBrowserDiagnostics } from './browser-diagnostics.ts';
 import { ensurePageScript, restoreOpenPages } from './page-scripts.ts';
@@ -24,9 +24,10 @@ async function refreshPages() {
   );
 }
 
+const directTabs = new DirectTabSearch();
 const controller = new ComparisonController({
   repository: new ChromeComparisonRepository(),
-  search: (job, _settings, signal) => searchHTTP(job, signal),
+  search: (job, _settings, signal) => directTabs.search(job, signal),
   notify: async (job, jobs) => {
     await chrome.tabs
       .sendMessage(job.originTab, { target: 'comparison-view', job, jobs })
@@ -49,6 +50,7 @@ async function handle(message: any, sender: chrome.runtime.MessageSender) {
   if (message.type === 'sync' || message.type === 'retry-current') {
     if (!sender.tab?.id || !sender.url || sender.frameId !== 0)
       throw new Error('Нужна основная вкладка площадки');
+    if (await directTabs.owns(sender.tab.id)) return { enabled: true, job: null, jobs: [] };
     if (await legacyTabCheck(sender.tab.id)) return { enabled: true, job: null };
     const tab = await chrome.tabs.get(sender.tab.id);
     return controller.sync(
