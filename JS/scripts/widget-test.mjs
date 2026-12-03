@@ -47,6 +47,11 @@ let openedPages=0;
 context.on('page',()=>openedPages++);
 async function waitDone(){await widget.locator('.offer').first().waitFor({timeout:20000});}
 try {
+  // Keep the historical single-target regression separate from dual-target tests.
+  const setupPage=await context.newPage();
+  await setupPage.goto(`chrome-extension://${id}/popup.html`);
+  const configured=await setupPage.evaluate(()=>chrome.runtime.sendMessage({target:'comparison',type:'configure',config:{mode:'browser',url:'http://127.0.0.1:8000',token:''},targetPreference:'auto'}));
+  assert.equal(configured?.ok,true);await setupPage.close();openedPages=0;
   await page.goto('https://www.ozon.ru/search/?text=Sony%20ANC');
   await waitDone();
   assert.equal(await widget.locator('.offer').count(),5);
@@ -106,7 +111,10 @@ try {
   await popup.screenshot({path:path.join(root,'test-results/popup.png'),clip:{x:0,y:0,width:360,height:540}});
   slow=true;
   await page.evaluate(()=>history.pushState({},'', '/catalog/0/search.aspx?search=cancelled'));
-  await page.waitForFunction(()=>document.querySelector('#marketplace-comparison-widget')?.shadowRoot?.textContent?.includes('без открытия страниц'));
+  await page.waitForFunction(()=>{
+    const root=document.querySelector('#marketplace-comparison-widget')?.shadowRoot;
+    return root?.querySelector('.query')?.textContent==='cancelled' && !!root.querySelector('.status:not(.error)');
+  });
   await page.goto('https://www.wildberries.ru/');await page.waitForTimeout(3000);
   assert.equal(await widget.count(),0);
   const state=await popup.evaluate(async()=>{const {comparisons}=await chrome.storage.session.get('comparisons');return comparisons;});
