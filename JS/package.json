@@ -1,0 +1,34 @@
+{
+  "name": "marketplace-parser-extension",
+  "version": "0.5.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test:widget": "npm run build && node scripts/widget-test.mjs",
+    "test:parsers": "npm run build && node scripts/parsers-test.mjs",
+    "check:yandex:live": "npm run build && node scripts/yandex-live.mjs",
+    "format": "prettier --write \"src/{domain,application,infrastructure,presentation}/**/*.ts\"",
+    "format:check": "prettier --check \"src/{domain,application,infrastructure,presentation}/**/*.ts\"",
+    "check:widget:live": "npm run build && node scripts/widget-live.mjs",
+    "check:backend:live": "npm run build && node scripts/backend-live.mjs",
+    "test:browser": "npm run build && node scripts/browser-test.mjs",
+    "test:client": "npm run build && node scripts/client-test.mjs",
+    "start": "npm run build && node scripts/launch.mjs",
+    "check:live": "npm run build && node scripts/live-check.mjs",
+    "test:tabs": "npm run build && node scripts/marketplace-tabs-test.mjs"
+  },
+  "dependencies": {
+    "@sqlite.org/sqlite-wasm": "3.54.1-build1"
+  },
+  "devDependencies": {
+    "@types/chrome": "0.3.7",
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.25.0",
+    "playwright": "^1.56.0",
+    "prettier": "3.6.2",
+    "typescript": "^5.9.0"
+  }
+}
