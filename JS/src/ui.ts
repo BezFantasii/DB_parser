@@ -11,6 +11,8 @@ const names: Record<string,string> = {products:"Товары",collect:"Новы�
 const statuses: Record<string,string> = {running:"Выполняется",paused:"Пауза",blocked:"Проверка доступа",failed:"Ошибка",cancelled:"Отменён",succeeded:"Завершён"};
 let current = "products", offset = 0, total = 0;
 let refreshing = false;
+let refreshAgain = false;
+let lastReport: any = null;
 function node(tag: string, text = "", className = ""): HTMLElement {
   const el=document.createElement(tag);el.textContent=text;if(className)el.className=className;return el;
 }
@@ -23,7 +25,7 @@ async function action(fn:()=>Promise<unknown>): Promise<void> {try{await fn();}c
 function date(v: string | number | null): string {return v ? new Date(v).toLocaleString("ru-RU",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"}) : "—";}
 function money(v: number | null, currency="RUB"): string {return v===null || v===undefined?"Не определена":new Intl.NumberFormat("ru-RU",{style:"currency",currency,maximumFractionDigits:2}).format(v/100);}
 function bytes(v: number): string {return v<1048576?`${(v/1024).toFixed(0)} КБ`:`${(v/1048576).toFixed(1)} МБ`;}
-function tag(site: string): HTMLElement {return node("span",site==="ozon"?"Ozon":"Wildberries",`site-tag ${site}`);}
+function tag(site: string): HTMLElement {return node("span",({ozon:"Ozon",wb:"Wildberries",yandex:"Яндекс Маркет"} as Record<string,string>)[site] || site,`site-tag ${site}`);}
 function siteLink(url: string,label: string): HTMLAnchorElement {
   const a=node("a",label,"detail-link") as HTMLAnchorElement;
   try{const u=new URL(url);marketplaceFor(u.href);if(u.protocol!=="https:")throw new Error();a.href=u.href;a.target="_blank";a.rel="noopener noreferrer";}catch{a.removeAttribute("href");}
@@ -86,11 +88,15 @@ async function storage(stats:any): Promise<void> {
   $("storage-info").replaceChildren(...rows.flatMap(([key,v])=>[node("dt",key),node("dd",v)]));
 }
 async function refresh(): Promise<void> {
-  if(refreshing)return;refreshing=true;
+  if(refreshing){refreshAgain=true;return;}refreshing=true;
   try {
+    do {
+    refreshAgain=false;
     const stats=await api("stats");
     $("stat-products").textContent=String(stats.products);$("stat-observations").textContent=String(stats.observations);$("stat-watching").textContent=String(stats.watching);$("stat-size").textContent=bytes(stats.bytes);$("db-state").textContent="База подключена · OPFS";
     if(current==="products")await products();else if(current==="runs")await runs();else if(current==="watchlist")await watchlist();else if(current==="storage")await storage(stats);
+    else if(current==="reports"&&lastReport)await renderReport();
+    } while(refreshAgain);
   } finally{refreshing=false;}
 }
 async function details(id:number): Promise<void> {
@@ -103,7 +109,8 @@ async function details(id:number): Promise<void> {
   for(const [key,label] of Object.entries(labels)) {const cell=node("div");const v=p[key];cell.append(node("small",label),node("strong",v===null?"Неизвестно":key==="anc"||key==="microphone"?(v?"Да":"Нет"):values[v]||String(v)));grid.append(cell);}
   root.append(node("p",`ID в локальной базе: ${p.id}`,"muted"),grid);
   const controls=node("div","","actions");
-  controls.append(button("Обновить цену",async()=>{await api("start",{site:p.marketplace,source:p.url,limit:1});notify("Задание обновления создано");}),button("Наблюдать каждые 60 минут",async()=>{await api("watch",{id,minutes:60});notify("Товар добавлен в наблюдение");await refresh();}));
+  if(p.marketplace==="yandex")controls.append(node("p","Чтобы обновить цену Яндекс Маркета, повторите поиск в виджете.","muted"));
+  else controls.append(button("Обновить цену",async()=>{await api("start",{site:p.marketplace,source:p.url,limit:1});notify("Задание обновления создано");}),button("Наблюдать каждые 60 минут",async()=>{await api("watch",{id,minutes:60});notify("Товар добавлен в наблюдение");await refresh();}));
   root.append(controls,node("h2","История цены"));
   const contexts=[...new Set<string>(history.map((h:any)=>JSON.stringify([h.currency,h.region,h.price_kind])))];
   const select=document.createElement("select");
@@ -168,10 +175,14 @@ input("sqlite-file").onchange=()=>void action(async()=>{
   const url=URL.createObjectURL(file);try{const result=await api("restore",{url});download(result.backupUrl,`before-restore-${filename("sqlite")}`);notify("База восстановлена. Предыдущая версия подготовлена к скачиванию.");await refresh();}finally{URL.revokeObjectURL(url);input("sqlite-file").value="";input("restore-confirm").checked=false;}
 });
 $("cleanup").onclick=()=>void action(async()=>{await api("cleanup");notify("Ошибки старше 30 дней и отменённые черновики очищены");await refresh();});
-$("report-form").onsubmit=e=>{e.preventDefault();void action(async()=>{
-  const rows=await api("report",{...filters(),code:value("report-code"),id:Number(value("report-id")),days:Number(value("report-days"))});
+async function renderReport(): Promise<void> {
+  const rows=await api("report",lastReport);
   const root=$("report-result");root.replaceChildren();if(!rows.length){root.append(node("p","По этим условиям данных нет.","muted"));return;}
   const table=document.createElement("table"),head=document.createElement("thead"),tr=node("tr");const keys=Object.keys(rows[0]);for(const k of keys)tr.append(node("th",k));head.append(tr);table.append(head);const body=document.createElement("tbody");for(const row of rows){const tr=node("tr");for(const k of keys)tr.append(node("td",row[k]===null?"—":String(row[k])));body.append(tr);}table.append(body);root.append(table);
+}
+$("report-form").onsubmit=e=>{e.preventDefault();void action(async()=>{
+  lastReport={...filters(),code:value("report-code"),id:Number(value("report-id")),days:Number(value("report-days"))};
+  await renderReport();
 });};
 $("close-detail").onclick=()=>$<HTMLDialogElement>("detail").close();
 chrome.runtime.onMessage.addListener(message=>{if(message.target==="ui"&&message.type==="changed")void action(refresh);});

@@ -14,7 +14,19 @@ export class ChromeSessionSearch {
         (b.lastAccessed || 0) - (a.lastAccessed || 0),
     );
     if (!tabs.length) throw new Error(`Нет открытой вкладки ${MARKETPLACE_INFO[job.target].name}`);
-    const tabId = tabs[0].id!;
+    const errors: string[] = [];
+    for (const tab of tabs.slice(0, 3)) {
+      signal.throwIfAborted();
+      try {
+        return await this.searchTab(job, signal, tab.id!);
+      } catch (error) {
+        signal.throwIfAborted();
+        errors.push(String(error instanceof Error ? error.message : error));
+      }
+    }
+    throw new Error(errors.join('; '));
+  }
+  private async searchTab(job: Comparison, signal: AbortSignal, tabId: number): Promise<Offer[]> {
     await ensurePageScript(tabId);
     const target = `comparison-${job.target}-session`;
     const id = crypto.randomUUID();

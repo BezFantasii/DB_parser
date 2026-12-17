@@ -11,12 +11,17 @@ const item: Offer = {
   price: '1000',
   priceNote: 'Цена из выдачи',
 };
-function setup(search: ComparisonPorts['search'], restoredJobs: Record<string, Comparison> = {}) {
+function setup(
+  search: ComparisonPorts['search'],
+  restoredJobs: Record<string, Comparison> = {},
+  saveResults: ComparisonPorts['saveResults'] = async () => {},
+) {
   let snapshot: Snapshot = {
     jobs: restoredJobs,
     preferences: { enabled: true, source: { ...defaultSourceSettings }, target: 'auto' },
   };
   const notified: Comparison[] = [];
+  const saved: Comparison[] = [];
   const ports: ComparisonPorts = {
     repository: {
       load: async () => structuredClone(snapshot),
@@ -28,6 +33,10 @@ function setup(search: ComparisonPorts['search'], restoredJobs: Record<string, C
       },
     },
     search,
+    saveResults: async (job) => {
+      saved.push(structuredClone(job));
+      await saveResults(job);
+    },
     notify: async (job) => {
       notified.push(structuredClone(job));
     },
@@ -38,7 +47,7 @@ function setup(search: ComparisonPorts['search'], restoredJobs: Record<string, C
       throw error;
     },
   };
-  return { controller: new ComparisonController(ports), notified };
+  return { controller: new ComparisonController(ports), notified, saved };
 }
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -175,7 +184,9 @@ test('application targets Yandex through an injected port and keeps the source q
 });
 test('a late result cannot replace results of a newer query', async () => {
   const completions: ((items: Offer[]) => void)[] = [];
-  const { controller, notified } = setup(() => new Promise((resolve) => completions.push(resolve)));
+  const { controller, notified, saved } = setup(
+    () => new Promise((resolve) => completions.push(resolve)),
+  );
   await controller.configure({ ...defaultSourceSettings }, 'yandex');
   await controller.sync(1, 'https://www.ozon.ru/search/?text=old');
   await controller.sync(1, 'https://www.ozon.ru/search/?text=new');
@@ -186,6 +197,51 @@ test('a late result cannot replace results of a newer query', async () => {
   assert.equal((await controller.state(1)).job?.query, 'new');
   assert.equal((await controller.state(1)).job?.items[0].name, item.name);
   assert.equal(notified.filter((job) => job.status === 'done').length, 1);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].query, 'new');
+});
+
+test('a completed search is saved before done is published; restoring it does not save twice', async () => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { controller, notified, saved } = setup(
+    async () => [item],
+    {},
+    () => pending,
+  );
+  await controller.configure({ ...defaultSourceSettings }, 'yandex');
+  await controller.sync(1, 'https://www.ozon.ru/search/?text=Sony');
+  await tick();
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].status, 'done');
+  assert.equal(
+    notified.some((job) => job.status === 'done'),
+    false,
+  );
+  release();
+  await tick();
+  assert.equal((await controller.state(1)).job?.status, 'done');
+  await controller.sync(1, 'https://www.ozon.ru/search/?text=Sony');
+  assert.equal(saved.length, 1);
+});
+
+test('SQLite failure keeps offers visible and exposes a storage warning', async () => {
+  const { controller } = setup(
+    async () => [item],
+    {},
+    async () => {
+      throw new Error('Disk full');
+    },
+  );
+  await controller.configure({ ...defaultSourceSettings }, 'yandex');
+  await controller.sync(1, 'https://www.ozon.ru/search/?text=Sony');
+  await tick();
+  const job = (await controller.state(1)).job!;
+  assert.equal(job.status, 'done');
+  assert.equal(job.items.length, 1);
+  assert.match(job.storageError!, /SQLite.*Disk full/);
 });
 test('choosing the source as target does not search; navigation cancels a pending request', async () => {
   let called = 0,

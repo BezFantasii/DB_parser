@@ -1,7 +1,7 @@
 import { searchContext, type Offer } from '../../domain/comparison.ts';
 import { listingOffers } from '../parsers/dom-listing.ts';
 import { checkBlocked } from '../../parser.ts';
-import { wbOffers, wbSearchURL } from '../parsers/wb-json.ts';
+import { wbOffers, wbSearchURLs } from '../parsers/wb-json.ts';
 import { searchURL } from '../../domain/marketplaces.ts';
 import { renderedSearch } from '../browser/rendered-search.ts';
 import { sessionRequest } from '../browser/session-request.ts';
@@ -10,13 +10,16 @@ export function observedWBSearch(entries: string[], query: string): string | nul
   for (const name of [...entries].reverse()) {
     try {
       const url = new URL(name);
+      const internal =
+        ['wildberries.ru', 'www.wildberries.ru'].includes(url.hostname) &&
+        url.pathname.startsWith('/__internal/u-search/');
       if (
         url.protocol !== 'https:' ||
-        !['search.wb.ru', 'u-search.wb.ru'].includes(url.hostname) ||
+        (!['search.wb.ru', 'u-search.wb.ru'].includes(url.hostname) && !internal) ||
         url.port ||
         url.username ||
         url.password ||
-        !/^\/exactmatch\/ru\/common\/v\d+\/search\/?$/.test(url.pathname)
+        !/^\/(?:__internal\/u-search\/)?exactmatch\/ru\/common\/v\d+\/search\/?$/.test(url.pathname)
       )
         continue;
       // Preserve only catalog protocol and regional settings, never arbitrary
@@ -60,8 +63,13 @@ export async function searchFromWBPage(query: string, signal: AbortSignal): Prom
     query,
   );
   const errors: string[] = [];
+  const publicURL = new URL(wbSearchURLs(query)[0]);
+  const internalURL = new URL('/__internal/u-search' + publicURL.pathname, location.origin);
+  internalURL.search = publicURL.search;
   for (const endpoint of [
-    ...new Set([observed, wbSearchURL(query)].filter((v): v is string => !!v)),
+    ...new Set(
+      [observed, internalURL.href, ...wbSearchURLs(query)].filter((v): v is string => !!v),
+    ),
   ]) {
     signal.throwIfAborted();
     try {

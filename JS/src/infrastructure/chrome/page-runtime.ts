@@ -23,6 +23,27 @@ export function registerPageRuntime(): () => void {
     respond,
   ) => {
     if (sender.id !== chrome.runtime.id) return;
+    if (message.target === 'comparison-read-current') {
+      try {
+        const context = searchContext(location.href);
+        if (!context || context.site !== message.site || context.query !== message.query)
+          throw new Error('Выдача ещё не готова');
+        checkBlocked(document);
+        if (
+          /^\s*(?:403(?: forbidden)?|forbidden|access denied)\s*$/i.test(
+            document.body?.textContent || '',
+          )
+        )
+          throw new Error('BLOCKED: HTTP 403');
+        respond({ items: listingOffers(document, location.href, message.site) });
+      } catch (error) {
+        respond({
+          error: String(error instanceof Error ? error.message : error),
+          blocked: /BLOCKED:/.test(String(error)),
+        });
+      }
+      return false;
+    }
     if (message.target === 'comparison-page-ping') {
       respond({ buildId: BUILD_ID });
       return false;
@@ -89,7 +110,7 @@ export function registerPageRuntime(): () => void {
       }
       const request = new AbortController();
       requests.set(message.id, request);
-      const timer = setTimeout(() => request.abort(), 35000);
+      const timer = setTimeout(() => request.abort(), 60000);
       void pageSearches[site](message.query, request.signal)
         .then(
           (items) => respond({ items }),

@@ -1,4 +1,16 @@
+import {validOffer, type Comparison} from "./domain/comparison.ts";
+import {MARKETPLACES} from "./domain/marketplaces.ts";
 import {decimal, normalize, productUrl, scaled, siteUrl, validateBatch, type Marketplace, type Product} from "./domain.ts";
+
+const productColumns = `
+  id INTEGER PRIMARY KEY, marketplace TEXT NOT NULL CHECK(marketplace IN ('wb','ozon','yandex')),
+  external_id TEXT NOT NULL, name TEXT NOT NULL, url TEXT NOT NULL, brand TEXT, model TEXT,
+  connection_type TEXT, form_factor TEXT, anc INTEGER, microphone INTEGER, battery_hours REAL,
+  first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, UNIQUE(marketplace,external_id)`;
+const currentPricesView = `CREATE VIEW current_prices AS SELECT * FROM (
+  SELECT h.*, ROW_NUMBER() OVER(PARTITION BY product_id,region,currency,price_kind ORDER BY observed_at DESC,id DESC) AS rn
+  FROM price_history h
+) WHERE rn=1`;
 
 // Only this module owns a SQLite connection. Its public methods receive validated commands, never UI SQL.
 export class Database {
@@ -15,21 +27,17 @@ export class Database {
     this.exec("PRAGMA foreign_keys=ON");
     this.exec("PRAGMA trusted_schema=OFF");
     const version = this.one("PRAGMA user_version").user_version;
-    if (version > 2) throw new Error("База создана более новой версией расширения");
-    if (version === 2) return;
-    if (version === 1) {this.tx(()=>{this.exec("CREATE TABLE local_events(id INTEGER PRIMARY KEY,run_id INTEGER NOT NULL,created_at TEXT NOT NULL,stage TEXT NOT NULL,data TEXT NOT NULL)");this.exec("PRAGMA user_version=2");});return;}
+    if (version > 3) throw new Error("База создана более новой версией расширения");
+    if (version === 3) return;
+    if (version === 2) { this.migrateWidgetResults(); return; }
+    if (version === 1) {this.tx(()=>{this.exec("CREATE TABLE local_events(id INTEGER PRIMARY KEY,run_id INTEGER NOT NULL,created_at TEXT NOT NULL,stage TEXT NOT NULL,data TEXT NOT NULL)");this.exec("PRAGMA user_version=2");});this.migrateWidgetResults();return;}
     this.tx(() => {
       this.exec(`
-        CREATE TABLE products (
-          id INTEGER PRIMARY KEY, marketplace TEXT NOT NULL CHECK(marketplace IN ('wb','ozon')),
-          external_id TEXT NOT NULL, name TEXT NOT NULL, url TEXT NOT NULL, brand TEXT, model TEXT,
-          connection_type TEXT, form_factor TEXT, anc INTEGER, microphone INTEGER, battery_hours REAL,
-          first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, UNIQUE(marketplace,external_id)
-        );
+        CREATE TABLE products (${productColumns});
         CREATE TABLE parse_runs (
           id INTEGER PRIMARY KEY, marketplace TEXT NOT NULL, source_url TEXT NOT NULL,
           status TEXT NOT NULL, settings TEXT NOT NULL, parser_version TEXT NOT NULL DEFAULT '1',
-          created_at TEXT NOT NULL, finished_at TEXT, error TEXT
+          created_at TEXT NOT NULL, finished_at TEXT, error TEXT, comparison_id TEXT
         );
         CREATE TABLE parse_tasks (
           id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES parse_runs(id), kind TEXT NOT NULL,
@@ -63,15 +71,64 @@ export class Database {
         CREATE INDEX price_latest ON price_history(product_id,region,currency,price_kind,observed_at DESC,id DESC);
         CREATE INDEX task_queue ON parse_tasks(status,next_at);
         CREATE INDEX product_features ON products(connection_type,form_factor);
-        CREATE VIEW current_prices AS SELECT * FROM (
-          SELECT h.*, ROW_NUMBER() OVER(PARTITION BY product_id,region,currency,price_kind ORDER BY observed_at DESC,id DESC) AS rn
-          FROM price_history h
-        ) WHERE rn=1;
+        CREATE UNIQUE INDEX comparison_run ON parse_runs(comparison_id) WHERE comparison_id IS NOT NULL;
+        ${currentPricesView};
         CREATE TABLE local_events(id INTEGER PRIMARY KEY,run_id INTEGER NOT NULL,created_at TEXT NOT NULL,stage TEXT NOT NULL,data TEXT NOT NULL);
-        PRAGMA user_version=2;
+        PRAGMA user_version=3;
       `);
     });
   }
+  /** Rebuild only products to widen its CHECK; preserve IDs and child references. */
+  private migrateWidgetResults(): void {
+    this.exec("PRAGMA foreign_keys=OFF");
+    try {
+      this.tx(() => {
+        this.exec("DROP VIEW current_prices");
+        this.exec(`CREATE TABLE products_v3 (${productColumns})`);
+        this.exec("INSERT INTO products_v3 SELECT * FROM products");
+        this.exec("DROP TABLE products");
+        this.exec("ALTER TABLE products_v3 RENAME TO products");
+        this.exec("CREATE INDEX product_features ON products(connection_type,form_factor)");
+        this.exec(currentPricesView);
+        this.exec("ALTER TABLE parse_runs ADD COLUMN comparison_id TEXT");
+        this.exec("CREATE UNIQUE INDEX comparison_run ON parse_runs(comparison_id) WHERE comparison_id IS NOT NULL");
+        if (this.rows("PRAGMA foreign_key_check").length) throw new Error("Нарушены связи таблиц при обновлении SQLite");
+        this.exec("PRAGMA user_version=3");
+      });
+    } finally {
+      this.exec("PRAGMA foreign_keys=ON");
+    }
+  }
+
+  /** One comparison is one atomic run; re-delivery never duplicates its history. */
+  saveComparison(job: Comparison): {runId: number; saved: number} {
+    if (!job || typeof job.id !== "string" || !job.id || job.id.length > 200 || job.status !== "done")
+      throw new Error("Нужен завершённый результат сравнения");
+    if (!MARKETPLACES.includes(job.target) || !MARKETPLACES.includes(job.source)) throw new Error("Неизвестная площадка");
+    siteUrl(job.searchUrl, job.target);
+    if (!Number.isFinite(job.updatedAt) || !Array.isArray(job.items) || job.items.length > 500)
+      throw new Error("Неверный результат сравнения");
+    const observedAt = new Date(job.updatedAt).toISOString();
+    const items = new Map<string, Product>();
+    for (const offer of job.items) {
+      if (!validOffer(offer, job.target)) throw new Error("Неверное предложение виджета");
+      const item = normalize({...offer, observed_at: observedAt}, job.target);
+      if (!items.has(item.external_id)) items.set(item.external_id, item);
+    }
+    return this.tx(() => {
+      const existing = this.one("SELECT id FROM parse_runs WHERE comparison_id=?", [job.id]);
+      if (existing) return {runId: existing.id, saved: this.one("SELECT COUNT(*) AS n FROM price_history WHERE run_id=?", [existing.id]).n};
+      this.exec(`INSERT INTO parse_runs(marketplace,source_url,status,settings,parser_version,created_at,comparison_id)
+        VALUES(?,?,'running',?,'widget-1',?,?)`, [job.target,job.searchUrl,JSON.stringify({origin:"widget",source:job.source,query:job.query}),observedAt,job.id]);
+      const runId = this.one("SELECT last_insert_rowid() AS id").id;
+      for (const item of items.values()) this.saveProduct(item, job.target, runId);
+      this.exec("UPDATE parse_runs SET status='succeeded',finished_at=? WHERE id=?", [new Date().toISOString(),runId]);
+      this.exec("INSERT INTO local_events(run_id,created_at,stage,data) VALUES(?,?,'widget.saved',?)",
+        [runId,observedAt,JSON.stringify({comparisonId:job.id,query:job.query,saved:items.size})]);
+      return {runId, saved:items.size};
+    });
+  }
+
   createRun(args: {site: Marketplace; url: string; limit?: number; pages?: number; scrolls?: number; delay?: number}): number {
     siteUrl(args.url, args.site);
     const settings = {limit: args.limit ?? 30, pages: args.pages ?? 1, scrolls: args.scrolls ?? 3, delay: args.delay ?? 3};
@@ -163,8 +220,8 @@ export class Database {
     const f = item.features;
     this.exec(`INSERT INTO products(marketplace,external_id,name,url,brand,model,connection_type,form_factor,anc,microphone,battery_hours,first_seen_at,last_seen_at)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(marketplace,external_id) DO UPDATE SET
-      name=excluded.name,url=excluded.url,brand=excluded.brand,model=excluded.model,connection_type=excluded.connection_type,
-      form_factor=excluded.form_factor,anc=excluded.anc,microphone=excluded.microphone,battery_hours=excluded.battery_hours,
+      name=excluded.name,url=excluded.url,brand=COALESCE(excluded.brand,products.brand),model=COALESCE(excluded.model,products.model),connection_type=COALESCE(excluded.connection_type,products.connection_type),
+      form_factor=COALESCE(excluded.form_factor,products.form_factor),anc=COALESCE(excluded.anc,products.anc),microphone=COALESCE(excluded.microphone,products.microphone),battery_hours=COALESCE(excluded.battery_hours,products.battery_hours),
       first_seen_at=MIN(products.first_seen_at,excluded.first_seen_at),last_seen_at=excluded.last_seen_at WHERE excluded.last_seen_at>=products.last_seen_at`,
       [site,item.external_id,item.name,item.url,item.brand,item.model,f.connection_type,f.form_factor,f.anc === null ? null : +f.anc,f.microphone === null ? null : +f.microphone,f.battery_hours,stamp,stamp]);
     const id = this.one("SELECT id FROM products WHERE marketplace=? AND external_id=?", [site,item.external_id]).id;
@@ -262,7 +319,7 @@ export class Database {
   }
   exportJSON(): any[] {
     const rows = this.rows("SELECT p.*,c.* ,p.id AS pid FROM products p JOIN current_prices c ON c.product_id=p.id ORDER BY p.marketplace,p.id");
-    return (["ozon","wb"] as const).map(site => ({marketplace:site,source_url:"extension-export",items:rows.filter(r=>r.marketplace===site).map(r=>({
+    return MARKETPLACES.map(site => ({marketplace:site,source_url:"extension-export",items:rows.filter(r=>r.marketplace===site).map(r=>({
       external_id:r.external_id,name:r.name,url:r.url,brand:r.brand,model:r.model,
       features:{connection_type:r.connection_type,form_factor:r.form_factor,anc:r.anc === null ? null : !!r.anc,microphone:r.microphone === null ? null : !!r.microphone,battery_hours:r.battery_hours},
       price:decimal(r.price_minor),old_price:decimal(r.old_price_minor),currency:r.currency,region:r.region,price_kind:r.price_kind,
@@ -271,7 +328,7 @@ export class Database {
   }
   stats(): any {
     return {...this.one("SELECT (SELECT COUNT(*) FROM products) AS products,(SELECT COUNT(*) FROM price_history) AS observations,(SELECT COUNT(*) FROM parse_runs) AS runs,(SELECT COUNT(*) FROM watchlist) AS watching"),
-      bytes:this.one("PRAGMA page_count").page_count * this.one("PRAGMA page_size").page_size, backend:"SQLite WASM / OPFS",schema:2};
+      bytes:this.one("PRAGMA page_count").page_count * this.one("PRAGMA page_size").page_size, backend:"SQLite WASM / OPFS",schema:3};
   }
   call(method: string, args: any = {}): any {
     switch(method) {
@@ -290,6 +347,7 @@ export class Database {
       case "result": return this.result(args);
       case "changeRun": return this.changeRun(args.id,args.action);
       case "import": return this.importBatch(args);
+      case "saveComparison": return this.saveComparison(args);
       case "exportJSON": return this.exportJSON();
       case "watch": return this.watch(args);
       case "watchlist": return this.rows("SELECT w.*,p.name,p.url,p.marketplace FROM watchlist w JOIN products p ON p.id=w.product_id ORDER BY next_at");

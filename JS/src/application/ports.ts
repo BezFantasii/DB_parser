@@ -20,6 +20,7 @@ export interface ComparisonPorts {
     progress: (id: string, phase: string) => Promise<void>,
   ): Promise<Offer[]>;
   notify(job: Comparison, jobs: Comparison[]): Promise<void>;
+  saveResults(job: Comparison): Promise<void>;
   refreshPages(): Promise<void>;
   createDeadline(id: string, when: number): Promise<void>;
   clearDeadline(id: string): Promise<void>;

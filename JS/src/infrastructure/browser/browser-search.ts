@@ -2,7 +2,7 @@ import { validOffer, type Comparison, type Offer } from '../../domain/comparison
 import { MARKETPLACES, MARKETPLACE_INFO, type Marketplace } from '../../domain/marketplaces.ts';
 import { ChromeSessionSearch } from '../chrome/session-search.ts';
 import { ozonComposerURL, ozonJSONOffers } from '../marketplaces/ozon.ts';
-import { wbOffers, wbSearchURL } from '../parsers/wb-json.ts';
+import { wbOffers, wbSearchURL, wbSearchURLs } from '../parsers/wb-json.ts';
 export { wbOffers, wbSearchURL } from '../parsers/wb-json.ts';
 
 export interface SessionSearch {
@@ -42,13 +42,15 @@ class OzonDirectSearch implements DirectSearchStrategy {
 class WildberriesDirectSearch implements DirectSearchStrategy {
   async search(job: Comparison, signal: AbortSignal, transport: SearchTransport) {
     let reason = '';
-    try {
-      const response = await transport.request(wbSearchURL(job.query), signal);
-      const items = wbOffers(await response.json());
-      if (items.length) return items;
-    } catch (error) {
-      signal.throwIfAborted();
-      reason = String(error instanceof Error ? error.message : error);
+    for (const endpoint of wbSearchURLs(job.query)) {
+      try {
+        const response = await transport.request(endpoint, signal);
+        const items = wbOffers(await response.json());
+        if (items.length) return items;
+      } catch (error) {
+        signal.throwIfAborted();
+        reason = String(error instanceof Error ? error.message : error);
+      }
     }
     try {
       return await searchHTML(job, signal, transport);
@@ -113,6 +115,7 @@ const chromeTransport: SearchTransport = {
     const allowed = [
       ...MARKETPLACES.flatMap((site) => MARKETPLACE_INFO[site].hosts),
       'search.wb.ru',
+      'u-search.wb.ru',
     ];
     if (!allowed.includes(new URL(response.url).hostname))
       throw new Error('Площадка изменила домен ответа');

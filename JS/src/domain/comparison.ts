@@ -23,6 +23,7 @@ export type Comparison = {
   status: 'loading' | 'done' | 'error';
   items: Offer[];
   error?: string;
+  storageError?: string;
   updatedAt: number;
 };
 export const siteName = (site: Marketplace) => MARKETPLACE_INFO[site].name;

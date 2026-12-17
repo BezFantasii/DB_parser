@@ -117,7 +117,7 @@ export class ComparisonController {
         if (job.status === 'loading') {
           await this.ports.createDeadline(
             job.id,
-            Date.now() + (job.mode === 'backend' ? 210000 : 60000),
+            Date.now() + (job.mode === 'backend' ? 210000 : 150000),
           );
           this.run(job);
         }
@@ -197,7 +197,7 @@ export class ComparisonController {
   private run(job: Comparison): void {
     const request = new AbortController();
     this.requests.set(job.id, request);
-    const timeoutSeconds = job.mode === 'backend' ? 180 : 45;
+    const timeoutSeconds = job.mode === 'backend' ? 180 : 120;
     const timer = setTimeout(() => request.abort(), timeoutSeconds * 1000);
     const progress = (id: string, phase: string) =>
       this.serial(async () => {
@@ -217,6 +217,13 @@ export class ComparisonController {
           this.serial(async () => {
             if (!this.current(job)) return;
             job.items = items;
+            job.updatedAt = Date.now();
+            try {
+              await this.ports.saveResults({ ...job, status: 'done' });
+              delete job.storageError;
+            } catch (error) {
+              job.storageError = `Не удалось сохранить результаты в SQLite: ${error instanceof Error ? error.message : String(error)}`;
+            }
             await this.finish(job);
           }),
         (error) =>

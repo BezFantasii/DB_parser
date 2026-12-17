@@ -85,3 +85,7 @@ Desktop.ini
 
 # Existing tracked reference PDFs and SQL dumps remain tracked intentionally.
 # .gitignore does not remove already tracked files from the index/history.
+
+# Keep README files; ignore other Markdown documents at any depth.
+*.[mM][dD]
+![rR][eE][aA][dD][mM][eE].[mM][dD]

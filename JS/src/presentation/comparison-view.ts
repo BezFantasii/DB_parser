@@ -9,6 +9,7 @@ button{font:inherit;cursor:pointer;border:0;border-radius:9px;background:#eef2ff
 .offer{display:block;text-decoration:none;color:#1e293b;border:1px solid #e2e8f0;border-radius:11px;padding:10px;margin:9px 0} .offer:hover{border-color:#818cf8;background:#fafaff} .name{display:block;max-height:42px;overflow:hidden} .price{display:block;color:#4338ca;font-size:18px;margin-top:4px;font-weight:700} small{display:block;margin-top:3px} .actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px} a{color:#4338ca} .foot{margin:12px 0 0;font-size:11px;color:#64748b}
 @media(max-width:420px){:host{top:10px;right:10px}}
 .marketplace-results + .marketplace-results{border-top:1px solid #e2e8f0;margin-top:16px;padding-top:14px}.marketplace-results > .muted:first-child{font-weight:600;color:#334155}
+.marketplace-tabs{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px}.marketplace-tabs button{flex:1;min-width:100px;padding:10px 12px;border:2px solid #6366f1;background:#eef2ff;color:#3730a3;font-weight:650;box-shadow:0 2px 5px #4338ca15}.marketplace-tabs button:hover{background:#e0e7ff;border-color:#4338ca}.marketplace-tabs button[aria-selected="true"]{background:#4f46e5;border-color:#4f46e5;color:white;box-shadow:0 3px 9px #4338ca40}
 `;
 export function node<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -52,13 +53,14 @@ export function renderComparison(
         'p',
         job.mode === 'backend'
           ? job.phase || 'Отправляем поиск на backend…'
-          : `Ищем на ${siteName(job.target)}… Получаем данные в фоне. Адреса вкладок не меняются.`,
+          : `Ищем на ${siteName(job.target)}… Загружаем обычную страницу в служебной вкладке и читаем карточки.`,
         'status',
       ),
     );
   else if (job.status === 'error')
     container.append(node('p', `Нет доступа к ${siteName(job.target)}.`, 'status error'));
   else {
+    if (job.storageError) container.append(node('p', job.storageError, 'status error'));
     container.append(
       node(
         'p',
@@ -137,6 +139,7 @@ export function renderComparisons(
     button.onclick = () => {
       selection!.selected = job.target;
       renderComparisons(container, jobs, enabled, retry);
+      if (job.status === 'error') retry(job.target);
     };
     tabs.append(button);
   }

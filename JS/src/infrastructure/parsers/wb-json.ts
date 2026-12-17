@@ -16,6 +16,12 @@ export function wbSearchURL(query: string): string {
   }).toString();
   return url.href;
 }
+export function wbSearchURLs(query: string): string[] {
+  const primary = wbSearchURL(query);
+  const alternate = new URL(primary);
+  alternate.hostname = 'u-search.wb.ru';
+  return [primary, alternate.href];
+}
 export function wbOffers(payload: any): Offer[] {
   const products = payload?.data?.products ?? payload?.products;
   if (!Array.isArray(products)) return [];

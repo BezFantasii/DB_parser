@@ -1,18 +1,7 @@
 import {setLegacyTabCheck} from './comparison-background.ts';
 import {marketplaceFor, productUrl, sourceUrl} from "./domain.ts";
-let creating: Promise<void> | null = null;
-async function ensureDatabase(): Promise<void> {
-  const url = chrome.runtime.getURL("offscreen.html");
-  if ((await chrome.runtime.getContexts({contextTypes:[chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],documentUrls:[url]})).length) return;
-  if (!creating) creating = chrome.offscreen.createDocument({url:"offscreen.html",reasons:[chrome.offscreen.Reason.WORKERS,chrome.offscreen.Reason.BLOBS],justification:"SQLite WASM runs in a dedicated worker and creates database backup blobs."}).finally(()=>{creating=null;});
-  await creating;
-}
-export async function db(method: string, args: any = {}): Promise<any> {
-  await ensureDatabase();
-  const response = await chrome.runtime.sendMessage({target:"database",method,args});
-  if (!response?.ok) throw new Error(response?.error || "База не ответила");
-  return response.value;
-}
+import {db} from "./infrastructure/chrome/sqlite-client.ts";
+export {db};
 async function broadcast(): Promise<void> { await chrome.runtime.sendMessage({target:"ui",type:"changed"}).catch(()=>{}); }
 const dispatching = new Set<string>();
 async function dispatch(task: any): Promise<void> {
@@ -163,7 +152,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
       else if(publicMethods.has(message.type)) result=await db(message.type,message.args);
       else throw new Error("Неизвестная команда");
       respond({ok:true,value:result ?? null});
-      if(!["stats","products","details","analogs","runs","watchlist","alerts","errors","exportJSON","storage","backup"].includes(message.type)) await broadcast();
+      if(!["stats","products","details","analogs","runs","runResults","watchlist","alerts","errors","exportJSON","storage","backup","report","localEvents"].includes(message.type)) await broadcast();
     } catch(error) {respond({ok:false,error:error instanceof Error?error.message:String(error)});}
   })();
   return true;

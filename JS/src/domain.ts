@@ -1,4 +1,5 @@
-export type Marketplace = "ozon" | "wb";
+import { MARKETPLACES, productUrl as canonicalProductUrl, searchURL, type Marketplace } from "./domain/marketplaces.ts";
+export type { Marketplace } from "./domain/marketplaces.ts";
 export type Features = {
   connection_type: "wired" | "bluetooth" | "radio" | null;
   form_factor: "in_ear" | "on_ear" | "over_ear" | null;
@@ -14,12 +15,12 @@ export type Product = {
   observed_at: string;
 };
 export const HOSTS: Record<Marketplace, string[]> = {
-  ozon: ["ozon.ru", "www.ozon.ru"], wb: ["wildberries.ru", "www.wildberries.ru"],
+  ozon: ["ozon.ru", "www.ozon.ru"], wb: ["wildberries.ru", "www.wildberries.ru"], yandex: ["market.yandex.ru"],
 };
 export function marketplaceFor(url: string): Marketplace {
   const u = new URL(url);
-  for (const site of ["ozon", "wb"] as const) if (HOSTS[site].includes(u.hostname)) return site;
-  throw new Error("Нужен адрес Ozon или Wildberries");
+  for (const site of MARKETPLACES) if (HOSTS[site].includes(u.hostname)) return site;
+  throw new Error("Нужен адрес Ozon, Wildberries или Яндекс Маркета");
 }
 export function siteUrl(url: string, site: Marketplace): URL {
   const u = new URL(url);
@@ -29,19 +30,12 @@ export function siteUrl(url: string, site: Marketplace): URL {
   return u;
 }
 export function productUrl(url: string, site: Marketplace): {url: string; id: string} {
-  const u = siteUrl(url, site);
-  const match = u.pathname.match(site === "wb" ? /^\/catalog\/(\d+)\/detail\.aspx\/?$/ : /^\/product\/(?:[^/]*-)?(\d+)\/?$/);
-  if (!match) throw new Error("Нужна ссылка на карточку товара");
-  u.hostname = site === "wb" ? "www.wildberries.ru" : "www.ozon.ru";
-  u.search = ""; u.hash = "";
-  return {url: u.href, id: match[1]};
+  return canonicalProductUrl(url, site);
 }
 export function sourceUrl(source: string, site: Marketplace): string {
   if (/^https?:/i.test(source)) return siteUrl(source, site).href;
   if (!source.trim()) throw new Error("Укажите запрос или URL");
-  const u = new URL(site === "ozon" ? "https://www.ozon.ru/search/" : "https://www.wildberries.ru/catalog/0/search.aspx");
-  u.searchParams.set(site === "ozon" ? "text" : "search", source.trim());
-  return u.href;
+  return searchURL(source, site);
 }
 /** Strict decimal conversion without floating point multiplication. */
 export function scaled(value: unknown, field = "число", scale = 2, maximum = 99999999999999): number | null {
@@ -142,7 +136,7 @@ export function normalize(raw: unknown, site: Marketplace): Product {
     availability, observed_at: new Date(observed).toISOString()};
 }
 export function validateBatch(payload: any): {marketplace: Marketplace; source_url: string; items: Product[]} {
-  if (!payload || !["ozon", "wb"].includes(payload.marketplace)) throw new Error("marketplace: ozon или wb");
+  if (!payload || !MARKETPLACES.includes(payload.marketplace)) throw new Error("marketplace: ozon, wb или yandex");
   if (typeof payload.source_url !== "string" || !payload.source_url.trim() || payload.source_url.length > 4096) throw new Error("Неверный источник");
   if (!Array.isArray(payload.items) || !payload.items.length || payload.items.length > 500) throw new Error("Пакет: от 1 до 500 товаров");
   const items = payload.items.map((r: unknown) => normalize(r, payload.marketplace));

@@ -108,7 +108,9 @@ export async function searchFromOzonPage(query: string, signal: AbortSignal): Pr
   for (const endpoint of [ozonComposerURL(url.href), url.href]) {
     signal.throwIfAborted();
     try {
-      const body = await sessionRequest(endpoint, signal);
+      // Restore the original request budget: Composer can legitimately take
+      // longer than the 5s cap introduced during the renderer refactor.
+      const body = await sessionRequest(endpoint, signal, 'follow', 15000);
       const items = endpoint.includes('/api/')
         ? ozonJSONOffers(JSON.parse(body))
         : parseOzonHTML(body, url.href);

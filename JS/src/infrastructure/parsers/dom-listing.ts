@@ -22,8 +22,14 @@ const SELECTORS: Record<Marketplace, CardSelectors> = {
   },
   wb: {
     card: 'article.product-card, .product-card, [data-nm-id]',
-    titles: ['.product-card__name', '[itemprop="name"]'],
-    prices: ['.price__lower-price', '.lower-price', '[itemprop="price"]'],
+    titles: ['[data-testid="productName"]', '.product-card__name', '[itemprop="name"]'],
+    prices: [
+      '[data-testid="product-card-price"] [class*="mainPrice"]',
+      '[data-testid="product-card-price"]',
+      '.price__lower-price',
+      '.lower-price',
+      '[itemprop="price"]',
+    ],
   },
   yandex: {
     card: '[data-zone-name="snippet-card"], [data-auto="search-snippet"], [data-apiary-widget-name="@marketfront/SerpEntity"], article',

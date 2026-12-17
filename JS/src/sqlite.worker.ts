@@ -34,7 +34,7 @@ self.onmessage = ({data}) => {
           const check = candidate.exec({sql:"PRAGMA integrity_check",returnValue:"resultRows"});
           if (check[0]?.[0] !== "ok") throw new Error("Нарушена целостность файла");
           const version=candidate.exec({sql:"PRAGMA user_version",returnValue:"resultRows"})[0][0];
-          if (![1,2].includes(version)) throw new Error("Неподдерживаемая версия схемы");
+          if (![1,2,3].includes(version)) throw new Error("Неподдерживаемая версия схемы");
           new Database(candidate);
           for (const table of ["products","price_history","parse_runs","parse_tasks","staged_products","watchlist","error_log","alerts"]) candidate.exec(`SELECT * FROM ${table} LIMIT 0`);
           if (candidate.exec({sql:"PRAGMA foreign_key_check",returnValue:"resultRows"}).length) throw new Error("Нарушены связи таблиц");

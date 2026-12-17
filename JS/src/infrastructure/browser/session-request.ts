@@ -3,11 +3,12 @@ export async function sessionRequest(
   address: string,
   signal: AbortSignal,
   redirect: RequestRedirect = 'follow',
+  timeoutMs = 5000,
 ): Promise<string> {
   const request = new AbortController();
   const abort = () => request.abort();
   signal.addEventListener('abort', abort, { once: true });
-  const timer = setTimeout(abort, 5000);
+  const timer = setTimeout(abort, timeoutMs);
   try {
     signal.throwIfAborted();
     const response = await fetch(address, {
