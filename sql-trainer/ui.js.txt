@@ -1,0 +1,70 @@
+const $=s=>document.querySelector(s),ed=$('#editor'),res=$('#result')
+const src=URL.createObjectURL(new Blob([$('#engine').textContent,'\n(',worker.toString(),')()'],{type:'text/javascript'}))
+let saved={done:{},draft:{},i:0},w,timer
+try{saved=JSON.parse(localStorage.sqlCourseV1)||saved}catch{}
+const save=()=>{try{localStorage.sqlCourseV1=JSON.stringify(saved)}catch{$('#score').textContent='Без сохранения'}}
+const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+function table({columns,values}){
+return '<div class="scroll"><table><thead><tr>'+columns.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>'+values.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v??'NULL')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div><small>Строк в результате — '+values.length+'</small>'
+}
+$('#data').innerHTML='customers'+table({columns:['id','name','city'],values:people})+'<p>orders · customer_id ссылается на customers.id</p>'+table({columns:['id','customer_id','amount','status','created'],values:sales})
+let task
+function progress(){
+let n=Object.keys(saved.done).length
+$('#bar').value=n
+$('#score').textContent=n+' из 14'
+$('nav').innerHTML=lessons.map(([name,m],k)=>{
+let count=+!!saved.done[k*2]+ +!!saved.done[k*2+1]
+return '<button class="'+(k===Math.floor(saved.i/2)?'active':'')+'" onclick="go('+2*k+')"><i>'+(count===2?'✓':k+1)+'</i><div>'+name+'<br><small>'+m+' мин · '+count+'/2</small></div></button>'
+}).join('')
+$('#tabs').innerHTML=[0,1].map(j=>'<button class="'+(saved.i%2===j?'selected':'')+'" onclick="go('+(saved.i-saved.i%2+j)+')">'+(saved.done[saved.i-saved.i%2+j]?'✓ ':'')+(j+1)+'</button>').join('')
+}
+function cancel(){w?.terminate();clearTimeout(timer);res.innerHTML=''}
+function go(i){
+cancel()
+let k=Math.floor(i/2),l=lessons[k]
+if(k!==Math.floor(saved.i/2))$('#theory').open=true
+saved.i=i;progress();save()
+task=l[4+i%2]
+$('#title').textContent=l[0]
+$('#meta').textContent='ТЕМА '+(k+1)+' / 7 · '+l[1]+' МИН'
+$('#intro').innerHTML='<p>'+esc(l[2])+'</p><pre>'+esc(l[3])+'</pre>'
+$('#num').textContent='ЗАДАНИЕ '+(i+1)+' / 14'
+$('#task').textContent=task[0]
+$('#desc').textContent=task[1]+(task[4]?'':' Порядок строк любой.')
+$('#tip').open=$('#answer').open=false
+$('#tip div').textContent=task[2]
+$('#answer pre').textContent=task[3].replace(/ (FROM|WHERE|LEFT JOIN|GROUP BY|HAVING|ORDER BY|LIMIT) /g,'\n$1 ')+';'
+ed.value=saved.draft[i]??''
+$('#prev').disabled=!i
+$('#next').textContent=i===13?'К повторению ↻':'Дальше →'
+scrollTo(0,0)
+}
+ed.oninput=()=>{cancel();saved.draft[saved.i]=ed.value;save()}
+ed.onkeydown=e=>{
+if(e.key==='Tab'&&!e.shiftKey){e.preventDefault();ed.setRangeText('  ',ed.selectionStart,ed.selectionEnd,'end');ed.oninput()}
+if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();execute(true)}
+}
+function execute(check){
+cancel()
+res.textContent='Выполняю…'
+w=new Worker(src);w.postMessage([people,sales,ed.value,task[3],task[4],check])
+const fail=m=>{cancel();res.innerHTML='<div class="msg">'+esc(m)+'</div>'}
+timer=setTimeout(()=>fail('Запрос выполняется слишком долго. Проверь связи таблиц.'),6000)
+w.onerror=e=>fail(e.message||'Ошибка SQLite')
+w.onmessage=({data:{actual,expected,state,error}})=>{
+cancel()
+if(error)return fail(error.replace('no such column','Нет такого столбца').replace('no such table','Нет такой таблицы').replace('syntax error','ошибка синтаксиса').replace('incomplete input','Запрос не закончен').replace('ambiguous column name','Уточни таблицу для столбца'))
+let ok=state==='ok'
+if(ok){saved.done[saved.i]=true;progress();save()}
+let msg={ok:Object.keys(saved.done).length===14?'Все 14 задач решены! Повтори сложные без подсказок.':'Верно! Оба набора данных прошли проверку.',wrong:'Результаты различаются. Сравни столбцы, строки и повторы.'+(task[4]?' Проверь сортировку.':''),hidden:'На примере верно, но на других данных результат отличается. Проверь границы условий, повторы и строки без пары.',run:'Результат без проверки'}[state]
+res.innerHTML='<div class="msg '+(ok?'ok':'')+'">'+msg+'</div>'+table(actual)+(state==='wrong'?'<b>Ожидалось</b>'+table(expected):'')
+res.scrollIntoView({block:'nearest'})
+}
+}
+$('#check').onclick=()=>execute(true)
+$('#run').onclick=()=>execute(false)
+$('#prev').onclick=()=>go(saved.i-1)
+$('#next').onclick=()=>go(saved.i<13?saved.i+1:Math.max(0,Array.from({length:14},(_,i)=>i).findIndex(i=>!saved.done[i])))
+go(saved.i)
+</script></html>
